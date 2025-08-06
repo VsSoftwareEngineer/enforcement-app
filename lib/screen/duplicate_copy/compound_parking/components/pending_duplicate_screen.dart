@@ -4,8 +4,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:device_info_plus/device_info_plus.dart';
-import 'package:eo_apk_mbk_v2/helpers/compound_print_format.dart';
 import 'package:eo_apk_mbk_v2/helpers/shared_preferences.dart';
 import 'package:eo_apk_mbk_v2/routes/route_manager.dart';
 import 'package:eo_apk_mbk_v2/widgets/primary_button.dart';
@@ -15,15 +13,11 @@ import 'dart:io';
 import 'package:eo_apk_mbk_v2/helpers/constant.dart';
 import 'package:eo_apk_mbk_v2/helpers/theme.dart';
 import 'package:eo_apk_mbk_v2/models/models.dart';
-import 'package:eo_apk_mbk_v2/resources/resources.dart';
 import 'package:eo_apk_mbk_v2/widgets/custom_dialog.dart';
 import 'package:eo_apk_mbk_v2/widgets/loading_dialog.dart';
 import 'package:eo_apk_mbk_v2/src/localization/app_localizations.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_scale_tap/flutter_scale_tap.dart';
-import 'package:image_picker/image_picker.dart';
-import 'package:intl/intl.dart';
-import 'package:permission_handler/permission_handler.dart';
 
 class PendingDuplicateScreen extends StatefulWidget {
   final List<List<Map<String, String?>>> dataSets;
@@ -39,7 +33,6 @@ class PendingDuplicateScreen extends StatefulWidget {
   final List<OffenceAreaModel> offenceAreaModel;
   final List<OffenceLocationModel> offenceLocationModel;
   final bool isLoading;
-  final CompoundResourcesSharedPreferences compoundHelper;
   final Map<String, dynamic> printerMAC;
   const PendingDuplicateScreen({
     super.key,
@@ -56,7 +49,6 @@ class PendingDuplicateScreen extends StatefulWidget {
     required this.vehicleModelsModel,
     required this.vehicleTypeModel,
     required this.isLoading,
-    required this.compoundHelper,
     required this.printerMAC,
   });
 
@@ -128,29 +120,6 @@ class _PendingDuplicateScreenState extends State<PendingDuplicateScreen> {
           debugPrint('⚠️ Skipping $fileName — exceeds limits');
           continue;
         }
-
-        // ✅ Upload to First Server
-        final response = await UploadResources.uploadImage(
-          prefix: '/compound/upload-image',
-          body: {
-            'ImageName': fileName,
-            'ImageData': base64String,
-          },
-        );
-
-        final uploadedToFirst = response['StatusCode'] == 'Success';
-
-        if (uploadedToFirst) {
-          debugPrint('✅ Uploaded $fileName to first server');
-
-          // Save compressed image to temp file for PahangGo
-          final tempPath = '${file.parent.path}/compressed_$fileName';
-          final tempFile = await File(tempPath).writeAsBytes(compressedBytes);
-          compressedImagesForPahangGo.add(tempFile);
-        } else {
-          debugPrint(
-              '❌ First upload failed for $fileName: ${response['StatusDescription']}');
-        }
       } catch (e) {
         debugPrint('❌ Upload failed: $e');
         CustomDialog.show(
@@ -168,138 +137,11 @@ class _PendingDuplicateScreenState extends State<PendingDuplicateScreen> {
 
     // ✅ Upload to PahangGo only if there are valid images
     if (compressedImagesForPahangGo.isNotEmpty) {
-      try {
-        final respondImagePahangGo = await UploadResources.uploadImagePahangGo(
-          prefix: 'compound/pictures',
-          compoundNumber: noticeNo,
-          pictures: compressedImagesForPahangGo,
-        );
-
-        if (respondImagePahangGo['status'] == true) {
-          debugPrint('✅ Successfully uploaded to PahangGo');
-        } else {
-          debugPrint(
-              '❌ PahangGo upload failed: ${respondImagePahangGo['message']}');
-        }
-      } catch (e) {
+      try {} catch (e) {
         debugPrint('❌ PahangGo upload error: $e');
       }
     } else {
       debugPrint('⚠️ No valid images to upload to PahangGo');
-    }
-  }
-
-  Future<bool> _captureImage({required String noticeNo}) async {
-    final cameraStatus = await Permission.camera.request();
-    PermissionStatus storageStatus;
-
-    if (Platform.isAndroid) {
-      final deviceInfo = await DeviceInfoPlugin().androidInfo;
-      int sdkInt = deviceInfo.version.sdkInt;
-      storageStatus = sdkInt >= 33
-          ? await Permission.photos.request()
-          : await Permission.storage.request();
-    } else {
-      storageStatus = await Permission.photos.request();
-    }
-
-    if (!cameraStatus.isGranted || !storageStatus.isGranted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('Camera or photo access permission denied')),
-      );
-      return false;
-    }
-
-    XFile? pickedFile;
-    while (pickedFile == null) {
-      pickedFile = await ImagePicker().pickImage(source: ImageSource.camera);
-
-      if (pickedFile == null) {
-        final retry = await showDialog<bool>(
-          context: context,
-          barrierDismissible: false,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Image Required'),
-            content: const Text('You must capture an image to proceed.'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('Retry'),
-              ),
-            ],
-          ),
-        );
-
-        if (retry != true) return false;
-      }
-    }
-
-    final Uint8List? compressedBytes =
-        await FlutterImageCompress.compressWithFile(
-      pickedFile.path,
-      quality: 40,
-      minWidth: 720,
-      minHeight: 720,
-    );
-
-    if (compressedBytes == null) return false;
-
-    final base64String = base64Encode(compressedBytes);
-
-    final compressedSizeMB = compressedBytes.lengthInBytes / 1024 / 1024;
-    final base64SizeMB = base64String.length / 1024 / 1024;
-
-    debugPrint('📦 Compressed size: ${compressedSizeMB.toStringAsFixed(2)} MB');
-    debugPrint('🧬 Base64 size: ${base64SizeMB.toStringAsFixed(2)} MB');
-
-    if (compressedSizeMB > 37.5 || base64SizeMB > 50) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Image is too large. Try again.')),
-      );
-      return false;
-    }
-
-    final imageIndex = 'AfterCompound';
-    final fileName = '${noticeNo}Pic$imageIndex.jpg';
-
-    final responseUploadImage = await UploadResources.uploadImage(
-      prefix: '/compound/upload-image',
-      body: {
-        'ImageName': fileName,
-        'ImageData': base64String,
-      },
-    );
-
-    if (responseUploadImage['StatusCode'] == "Success") {
-      final response = await CompoundResources.updateImageAfter(
-        prefix: '/compound/picture-after/$noticeNo',
-        body: {'pictureName': fileName},
-      );
-
-      // ✅ Upload compressed image to PahangGo
-      final tempFilePath =
-          '${File(pickedFile.path).parent.path}/compressed_$fileName';
-      final compressedFile =
-          await File(tempFilePath).writeAsBytes(compressedBytes);
-
-      final pahangGoResponse = await UploadResources.uploadImagePahangGo(
-        prefix: 'compound/pictures',
-        compoundNumber: noticeNo,
-        pictures: [compressedFile],
-      );
-
-      if (pahangGoResponse['status'] == true) {
-        debugPrint('✅ Uploaded to PahangGo');
-      } else {
-        debugPrint('❌ PahangGo upload failed: ${pahangGoResponse['message']}');
-      }
-
-      return response['success'] == true;
-    } else {
-      debugPrint(
-          '❌ First upload failed: ${responseUploadImage['StatusDescription']}');
-      return false;
     }
   }
 
@@ -574,8 +416,6 @@ class _PendingDuplicateScreenState extends State<PendingDuplicateScreen> {
                           itemCount: widget.dataSets.length,
                           itemBuilder: (context, index) {
                             final compoundEntry = widget.dataSets[index];
-                            final model = widget
-                                .compoundHelper.compoundListPending[index];
 
                             String getValue(String label) {
                               return compoundEntry.firstWhere(
@@ -619,7 +459,6 @@ class _PendingDuplicateScreenState extends State<PendingDuplicateScreen> {
                                         location: getValue('Location'),
                                         locationDetails: getValue('Details'),
                                         notes: getValue('Notes'),
-                                        model: model,
                                       ),
                                       PrimaryButton(
                                         buttonWidth: 0.9,
@@ -631,87 +470,14 @@ class _PendingDuplicateScreenState extends State<PendingDuplicateScreen> {
                                           style: textStyleNormal(
                                               color: kWhite, fontSize: 10),
                                         ),
-                                        onPressed: () async {
-                                          await _uploadCompound(model, context);
-                                          final successUploadImageAfter =
-                                              await _captureImage(
-                                                  noticeNo:
-                                                      getValue('Notice No'));
-
-                                          if (successUploadImageAfter) {
-                                            CustomDialog.show(
-                                              context,
-                                              dialogType: DialogType.info,
-                                              isDissmissable: false,
-                                              icon: Icons.done,
-                                              title:
-                                                  AppLocalizations.of(context)!
-                                                      .successUploaded,
-                                              btnOkText:
-                                                  AppLocalizations.of(context)!
-                                                      .ok,
-                                              btnOkOnPress: () => Navigator
-                                                  .pushNamedAndRemoveUntil(
-                                                context,
-                                                RouteManager
-                                                    .duplicateCopyParkingScreen,
-                                                ModalRoute.withName(RouteManager
-                                                    .homeScreen), // 👈 Keep HomeScreen
-                                                arguments: {
-                                                  'userModel': widget.userModel,
-                                                  'unitModel': widget.unitModel,
-                                                  'handHeldId':
-                                                      widget.handHeldId,
-                                                  'vehicleTypeModel':
-                                                      widget.vehicleTypeModel,
-                                                  'vehicleMakesModel':
-                                                      widget.vehicleMakesModel,
-                                                  'vehicleModelsModel':
-                                                      widget.vehicleModelsModel,
-                                                  'vehicleColorModel':
-                                                      widget.vehicleColorModel,
-                                                  'offenceActModel':
-                                                      widget.offenceActModel,
-                                                  'offenceSectionModel': widget
-                                                      .offenceSectionModel,
-                                                  'offenceAreaModel':
-                                                      widget.offenceAreaModel,
-                                                  'offenceLocationModel': widget
-                                                      .offenceLocationModel,
-                                                },
-                                              ),
-                                            );
-                                          } else {}
-                                        },
+                                        onPressed: () async {},
                                       ),
                                       spaceVertical(height: 10.0),
                                     ],
                                   ),
                                   btnOkText:
                                       AppLocalizations.of(context)!.print,
-                                  btnOkOnPress: () async {
-                                    await CompoundPrintService
-                                        .connectAndPrintDuplicateCopy(
-                                      model: model,
-                                      rawMac: widget.printerMAC['printerMAC'],
-                                      handHeldId: widget.handHeldId,
-                                      userModel: widget.userModel,
-                                      unitModel: widget.unitModel,
-                                      offenceActModel: widget.offenceActModel,
-                                      offenceAreaModel: widget.offenceAreaModel,
-                                      offenceLocationModel:
-                                          widget.offenceLocationModel,
-                                      offenceSectionModel:
-                                          widget.offenceSectionModel,
-                                      vehicleColorModel:
-                                          widget.vehicleColorModel,
-                                      vehicleMakesModel:
-                                          widget.vehicleMakesModel,
-                                      vehicleModelsModel:
-                                          widget.vehicleModelsModel,
-                                      vehicleTypeModel: widget.vehicleTypeModel,
-                                    );
-                                  },
+                                  btnOkOnPress: () async {},
                                   btnCancelText:
                                       AppLocalizations.of(context)!.close,
                                   btnCancelOnPress: () {
@@ -757,116 +523,6 @@ class _PendingDuplicateScreenState extends State<PendingDuplicateScreen> {
       OfficerCompoundModel notice, BuildContext context) async {
     try {
       await _uploadCapturedImages(noticeNo: notice.noticeNo!);
-
-      final officerData = await SharedPreferencesHelper.getLoginCredential();
-
-      final witness = widget.userModel.firstWhere(
-        (user) => user.userId == notice.officerSaksi,
-        orElse: () => UserModel(), // Or handle null safely
-      );
-
-      final witnessName =
-          witness.fullName; // assuming UserModel has a `.name` field
-
-      final now = DateTime(2025, 6, 19, 14, 30, 0);
-      final formatted = DateFormat('yyyy-MM-dd HH:mm:ss').format(now);
-
-      final idByNoticeNo =
-          await SharedPreferencesHelper.getIdsByNoticeNo(notice.noticeNo!);
-
-      final responsePahangGo = await UploadResources.uploadCompoundToPahangGo(
-          prefix: 'compound/parking',
-          body: {
-            'compound_number': notice.noticeNo,
-            'act_id': idByNoticeNo!['act_id'],
-            'offence_id': idByNoticeNo['offence_id'],
-            'area_id': idByNoticeNo['area_id'],
-            'zone_id': idByNoticeNo['zone_id'],
-            'vehicle_type': notice.vehicleType,
-            'vehicle_model': notice.vehicleMakeModel,
-            'color': notice.vehicleColor,
-            'plate_number': notice.vehicleNo,
-            'road_tax_number': notice.roadTaxNo,
-            'parking_lot_number': notice.squarePoleNo,
-            'street_name': notice.offenceArea,
-            'offence_location': notice.offenceLocation,
-            'offence_datetime':
-                formatOffenceDatePahangGo(notice.offenceDateString!),
-            'witness_code': notice.officerSaksi,
-            'witness_name': witnessName,
-            'enforcer_code': notice.officerId,
-            'enforcer_name': officerData['name'],
-            'status': 0,
-            'status_time': formatted,
-          });
-
-      if (responsePahangGo['status'] == true) {
-        final responseEnforcementCCP =
-            await UploadResources.uploadCompoundToEnforcementCCP(
-                prefix: '/compound/upload',
-                body: {
-              'NoticeNo': notice.noticeNo.toString(),
-              'VehicleNo': notice.vehicleNo.toString(),
-              'OfficerID': notice.officerId.toString(),
-              'OfficerUnit': notice.officerUnit.toString(),
-              'HandheldCode': notice.handheldCode.toString(),
-              'OffenceDateString': notice.offenceDateString.toString(),
-              'VehicleType': notice.vehicleType.toString(),
-              'VehicleColor': notice.vehicleColor.toString(),
-              'VehicleMakeModel': notice.vehicleMakeModel.toString(),
-              'RoadTaxNo': notice.roadTaxNo.toString(),
-              'OffenceSectionCode': notice.offenceSectionCode.toString(),
-              'OffenceArea': notice.offenceArea.toString(),
-              'OffenceLocation': notice.offenceLocation.toString(),
-              'OffenceLocationDetails':
-                  notice.offenceLocationDetails.toString(),
-              'SquarePoleNo': notice.squarePoleNo.toString(),
-              'ImageName1': notice.imageName1.toString(),
-              'ImageName2': notice.imageName2.toString(),
-              'ImageName3': notice.imageName3.toString(),
-              'ImageName4': notice.imageName4.toString(),
-              'ImageName5': notice.imageName5.toString(),
-              'IsClamping': notice.isClamping,
-              'Notes': notice.notes.toString(),
-              'Latitude': notice.latitude,
-              'Longitude': notice.longitude,
-              'CompoundAmount': notice.compoundAmount,
-              'OfficerSaksi': notice.officerSaksi.toString(),
-            });
-
-        if (responseEnforcementCCP['StatusCode'] == 'Success') {
-          await SharedPreferencesHelper.saveOfficerCompoundModel(notice);
-
-          await SharedPreferencesHelper.removeOfficerCompoundPendingByNoticeNo(
-              notice.noticeNo!);
-
-          await SharedPreferencesHelper.clearCapturedImagePathsPending(
-              notice.noticeNo!);
-        } else {
-          CustomDialog.show(
-            context,
-            dialogType: DialogType.danger,
-            isDissmissable: false,
-            icon: Icons.warning,
-            title: AppLocalizations.of(context)!.warning,
-            description: responseEnforcementCCP['StatusDescription'],
-            btnOkText: AppLocalizations.of(context)!.ok,
-            btnOkOnPress: () => Navigator.pop(context),
-          );
-        }
-      } else {
-        CustomDialog.show(
-          context,
-          dialogType: DialogType.danger,
-          isDissmissable: false,
-          icon: Icons.warning,
-          title: AppLocalizations.of(context)!.warning,
-          description: responsePahangGo['message'] ??
-              'Failed to upload compound to Pahang Go.',
-          btnOkText: AppLocalizations.of(context)!.ok,
-          btnOkOnPress: () => Navigator.pop(context),
-        );
-      }
     } catch (e) {
       CustomDialog.show(
         context,
@@ -989,52 +645,6 @@ class _PendingDuplicateScreenState extends State<PendingDuplicateScreen> {
     );
   }
 
-  Widget _imageRowPreview({required OfficerCompoundModel model}) {
-    final imageNames = [
-      model.imageName1,
-      model.imageName2,
-      model.imageName3,
-      model.imageName4,
-      model.imageName5,
-    ];
-
-    const imageDirPath =
-        '/storage/emulated/0/Download/Pictures/CompoundImages/';
-
-    final validImages = imageNames
-        .where((name) => name != null && name.isNotEmpty)
-        .map((name) => File('$imageDirPath$name'))
-        .toList();
-
-    return validImages.isEmpty
-        ? Text(
-            'No images available.',
-            style: textStyleNormal(fontStyle: FontStyle.italic),
-          )
-        : SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: validImages.map((file) {
-                return Container(
-                  margin: const EdgeInsets.only(right: 8.0, top: 10),
-                  width: 100,
-                  height: 100,
-                  decoration: BoxDecoration(
-                    border: Border.all(color: Colors.grey),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Image.file(
-                    file,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) =>
-                        const Center(child: Icon(Icons.broken_image)),
-                  ),
-                );
-              }).toList(),
-            ),
-          );
-  }
-
   Widget _cardDuplicateCopy({
     required String vehicleNo,
     required String roadTaxNo,
@@ -1048,7 +658,6 @@ class _PendingDuplicateScreenState extends State<PendingDuplicateScreen> {
     required String location,
     required String locationDetails,
     required String notes,
-    required OfficerCompoundModel model,
   }) {
     return SingleChildScrollView(
       child: Column(
@@ -1086,7 +695,6 @@ class _PendingDuplicateScreenState extends State<PendingDuplicateScreen> {
             ),
           ),
           // Add image preview here if needed
-          _imageRowPreview(model: model),
           spaceVertical(height: 10.0),
           _oneColumn(
             AppLocalizations.of(context)!.legalProvisions,

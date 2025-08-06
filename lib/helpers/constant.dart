@@ -1,23 +1,5 @@
 import 'package:flutter/material.dart';
 
-// Link
-const String baseUrl =
-    'http://myenforcement-mbk-staging.vista-summerose.com/VistaParkingWebService/HandheldService.svc/';
-
-const String trafficManagementUrl =
-    'https://traffic-management.vista-summerose.com/api/traffic-management/';
-
-const String enYasinUrl =
-    'https://mycouncil.citycarpark.my/parking/ctcp/services-listerner_mbk.php';
-
-const String myEnfocementEnYasinUrl =
-    'http://myenforce.citycarpark.my/HandheldApi_MBK/HandheldService.svc/JSONService/';
-
-const String backendUrl = 'http://220.158.208.216:3030';
-
-const String pahangGoUrl = 'https://v2.forcify.xyz/api/v1/external/';
-// const String pahangGoUrl = 'https://staging.forcify.xyz/api/v1/external/';
-
 // Colors
 const Color kBlack = Colors.black;
 const Color kWhite = Colors.white;

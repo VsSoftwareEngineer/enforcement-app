@@ -1,7 +1,6 @@
 import 'package:eo_apk_mbk_v2/helpers/constant.dart';
 import 'package:eo_apk_mbk_v2/helpers/shared_preferences.dart';
 import 'package:eo_apk_mbk_v2/models/models.dart';
-import 'package:eo_apk_mbk_v2/resources/resources.dart';
 import 'package:eo_apk_mbk_v2/screen/screen.dart';
 import 'package:eo_apk_mbk_v2/widgets/loading_dialog.dart';
 import 'package:flutter/material.dart';
@@ -17,10 +16,6 @@ class DuplicateCopyParkingScreen extends StatefulWidget {
 
 class _DuplicateCopyParkingScreenState
     extends State<DuplicateCopyParkingScreen> {
-  final CompoundResourcesSharedPreferences _compoundHelper =
-      CompoundResourcesSharedPreferences();
-  bool _isLoading = true;
-
   bool _isInitialized = false;
   List<UserModel> userModel = [];
   List<OfficerUnitModel> unitModel = [];
@@ -39,14 +34,6 @@ class _DuplicateCopyParkingScreenState
   void initState() {
     super.initState();
     _getFromSharedPreference();
-    _loadCompoundData();
-  }
-
-  Future<void> _loadCompoundData() async {
-    await _compoundHelper.getCompoundParkingData();
-    setState(() {
-      _isLoading = false;
-    });
   }
 
   Future<void> _getFromSharedPreference() async {
@@ -88,9 +75,6 @@ class _DuplicateCopyParkingScreenState
 
   @override
   Widget build(BuildContext context) {
-    final dataSetsPending = _compoundHelper.getDataSetsPending();
-    final dataSets = _compoundHelper.getDataSets();
-
     if (printerMAC == null) {
       return const LoadingDialog();
     }
@@ -118,54 +102,9 @@ class _DuplicateCopyParkingScreenState
           ],
         ),
         body: TabBarView(
-          children: [
-            _duplicateBody(context, dataSets),
-            _pendingDuplicate(context, dataSetsPending),
-          ],
+          children: [],
         ),
       ),
-    );
-  }
-
-  Widget _duplicateBody(
-      BuildContext context, List<List<Map<String, String?>>> dataSets) {
-    return DuplicateCopyBodyScreen(
-      dataSets: dataSets,
-      userModel: userModel,
-      unitModel: unitModel,
-      handHeldId: handHeldId,
-      offenceActModel: offenceActModel,
-      offenceAreaModel: offenceAreaModel,
-      offenceLocationModel: offenceLocationModel,
-      offenceSectionModel: offenceSectionModel,
-      vehicleColorModel: vehicleColorModel,
-      vehicleMakesModel: vehicleMakesModel,
-      vehicleModelsModel: vehicleModelsModel,
-      vehicleTypeModel: vehicleTypeModel,
-      isLoading: _isLoading,
-      compoundList: _compoundHelper.compoundList,
-      printerMAC: printerMAC!,
-    );
-  }
-
-  Widget _pendingDuplicate(
-      BuildContext context, List<List<Map<String, String?>>> dataSetsPending) {
-    return PendingDuplicateScreen(
-      dataSets: dataSetsPending,
-      userModel: userModel,
-      unitModel: unitModel,
-      handHeldId: handHeldId,
-      offenceActModel: offenceActModel,
-      offenceAreaModel: offenceAreaModel,
-      offenceLocationModel: offenceLocationModel,
-      offenceSectionModel: offenceSectionModel,
-      vehicleColorModel: vehicleColorModel,
-      vehicleMakesModel: vehicleMakesModel,
-      vehicleModelsModel: vehicleModelsModel,
-      vehicleTypeModel: vehicleTypeModel,
-      isLoading: _isLoading,
-      compoundHelper: _compoundHelper,
-      printerMAC: printerMAC!,
     );
   }
 }

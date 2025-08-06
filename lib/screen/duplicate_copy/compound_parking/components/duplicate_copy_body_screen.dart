@@ -1,6 +1,4 @@
 // ignore_for_file: deprecated_member_use
-
-import 'package:eo_apk_mbk_v2/helpers/compound_print_format.dart';
 import 'package:flutter/material.dart';
 import 'dart:io';
 
@@ -207,33 +205,7 @@ class _DuplicateCopyBodyScreenState extends State<DuplicateCopyBodyScreen> {
                                       ),
                                       btnOkText:
                                           AppLocalizations.of(context)!.print,
-                                      btnOkOnPress: () async {
-                                        await CompoundPrintService
-                                            .connectAndPrintDuplicateCopy(
-                                          model: model,
-                                          rawMac:
-                                              widget.printerMAC['printerMAC'],
-                                          handHeldId: widget.handHeldId,
-                                          userModel: widget.userModel,
-                                          unitModel: widget.unitModel,
-                                          offenceActModel:
-                                              widget.offenceActModel,
-                                          offenceAreaModel:
-                                              widget.offenceAreaModel,
-                                          offenceLocationModel:
-                                              widget.offenceLocationModel,
-                                          offenceSectionModel:
-                                              widget.offenceSectionModel,
-                                          vehicleColorModel:
-                                              widget.vehicleColorModel,
-                                          vehicleMakesModel:
-                                              widget.vehicleMakesModel,
-                                          vehicleModelsModel:
-                                              widget.vehicleModelsModel,
-                                          vehicleTypeModel:
-                                              widget.vehicleTypeModel,
-                                        );
-                                      },
+                                      btnOkOnPress: () async {},
                                       btnCancelText:
                                           AppLocalizations.of(context)!.close,
                                       btnCancelOnPress: () {

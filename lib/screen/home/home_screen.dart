@@ -4,13 +4,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:device_info_plus/device_info_plus.dart';
 import 'package:eo_apk_mbk_v2/controllers/home_controller.dart';
 import 'package:eo_apk_mbk_v2/form_blocs/form_bloc.dart';
 import 'package:eo_apk_mbk_v2/helpers/constant.dart';
 import 'package:eo_apk_mbk_v2/helpers/shared_preferences.dart';
 import 'package:eo_apk_mbk_v2/models/models.dart';
-import 'package:eo_apk_mbk_v2/resources/resources.dart';
 import 'package:eo_apk_mbk_v2/routes/route_manager.dart';
 import 'package:eo_apk_mbk_v2/screen/screen.dart';
 import 'package:eo_apk_mbk_v2/src/localization/app_localizations.dart';
@@ -21,9 +19,7 @@ import 'package:flutter_form_bloc/flutter_form_bloc.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:get/get.dart';
 import 'package:eo_apk_mbk_v2/helpers/validation_form.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:ntp/ntp.dart';
-import 'package:permission_handler/permission_handler.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -120,133 +116,6 @@ class _HomeScreenState extends State<HomeScreen> {
             arguments['offenceLocationModel'] as List<OffenceLocationModel>;
       }
       _isInitialized = true;
-    }
-  }
-
-  Future<bool> _captureImage() async {
-    final cameraStatus = await Permission.camera.request();
-    PermissionStatus storageStatus;
-
-    if (Platform.isAndroid) {
-      final deviceInfo = await DeviceInfoPlugin().androidInfo;
-      int sdkInt = deviceInfo.version.sdkInt;
-      storageStatus = sdkInt >= 33
-          ? await Permission.photos.request()
-          : await Permission.storage.request();
-    } else {
-      storageStatus = await Permission.photos.request();
-    }
-
-    if (!cameraStatus.isGranted || !storageStatus.isGranted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('Camera or photo access permission denied')),
-      );
-      return false;
-    }
-
-    XFile? pickedFile;
-    while (pickedFile == null) {
-      pickedFile = await ImagePicker().pickImage(source: ImageSource.camera);
-
-      if (pickedFile == null) {
-        final retry = await showDialog<bool>(
-          context: context,
-          barrierDismissible: false,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Image Required'),
-            content: const Text('You must capture an image to proceed.'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('Retry'),
-              ),
-            ],
-          ),
-        );
-
-        if (retry != true) return false;
-      }
-    }
-
-    final Uint8List? compressedBytes =
-        await FlutterImageCompress.compressWithFile(
-      pickedFile.path,
-      quality: 60,
-      minWidth: 720,
-      minHeight: 720,
-    );
-
-    if (compressedBytes == null) return false;
-
-    final base64String = base64Encode(compressedBytes);
-    final compressedSizeMB = compressedBytes.lengthInBytes / 1024 / 1024;
-    final base64SizeMB = base64String.length / 1024 / 1024;
-
-    debugPrint('📦 Compressed size: ${compressedSizeMB.toStringAsFixed(2)} MB');
-    debugPrint('🧬 Base64 size: ${base64SizeMB.toStringAsFixed(2)} MB');
-
-    if (compressedSizeMB > 37.5 || base64SizeMB > 50) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Image is too large. Please try again.')),
-      );
-      return false;
-    }
-
-    // 📂 Generate file name and compound name
-    final handheldCode = await SharedPreferencesHelper.getHandheldId();
-    final year = getSyncedTime().year.toString().substring(2);
-    int serial = await SharedPreferencesHelper.getNoticeSerialNumber();
-    final previousSerial = serial - 1;
-    final paddedSerial = previousSerial.toString().padLeft(5, '0');
-    final imageIndex = 'AfterCompound';
-    final fileName = '$handheldCode$year${paddedSerial}Pic$imageIndex.jpg';
-    final compoundName = '$handheldCode$year$paddedSerial';
-
-    // ☁️ Upload to first server
-    final responseUploadImage = await UploadResources.uploadImage(
-      prefix: '/compound/upload-image',
-      body: {
-        'ImageName': fileName,
-        'ImageData': base64String,
-      },
-    );
-
-    if (responseUploadImage['StatusCode'] == "Success") {
-      final response = await CompoundResources.updateImageAfter(
-        prefix: '/compound/picture-after/$compoundName',
-        body: {
-          'pictureName': fileName,
-        },
-      );
-
-      // ☁️ Upload to PahangGo
-      final tempPath =
-          '${File(pickedFile.path).parent.path}/compressed_$fileName';
-      final compressedFile = await File(tempPath).writeAsBytes(compressedBytes);
-
-      try {
-        final pahangGoResponse = await UploadResources.uploadImagePahangGo(
-          prefix: 'compound/pictures',
-          compoundNumber: compoundName,
-          pictures: [compressedFile],
-        );
-
-        if (pahangGoResponse['status'] == true) {
-          debugPrint('✅ Uploaded to PahangGo');
-        } else {
-          debugPrint(
-              '❌ Failed to upload to PahangGo: ${pahangGoResponse['message']}');
-        }
-      } catch (e) {
-        debugPrint('❌ Exception during PahangGo upload: $e');
-      }
-
-      return response['success'] == true;
-    } else {
-      debugPrint(
-          '❌ Upload failed: ${responseUploadImage['StatusDescription']}');
-      return false;
     }
   }
 
@@ -385,66 +254,6 @@ class _HomeScreenState extends State<HomeScreen> {
                         await _uploadCapturedImages(); // ✅ Only upload if form is valid
 
                     if (uploadImageBeforeCompound) {
-                      final captureAfterCompound = await _captureImage();
-
-                      if (captureAfterCompound) {
-                        CustomDialog.show(
-                          context,
-                          dialogType: DialogType.info,
-                          isDissmissable: false,
-                          icon: Icons.done,
-                          title:
-                              AppLocalizations.of(context)!.compoundSuccessDesc,
-                          description: '',
-                          btnOkText: AppLocalizations.of(context)!.ok,
-                          btnOkOnPress: () => Navigator.pushNamedAndRemoveUntil(
-                            context,
-                            RouteManager.homeScreen,
-                            (route) => false,
-                            arguments: {
-                              'userModel': userModel,
-                              'unitModel': unitModel,
-                              'handHeldId': handHeldId,
-                              'vehicleTypeModel': vehicleTypeModel,
-                              'vehicleMakesModel': vehicleMakesModel,
-                              'vehicleModelsModel': vehicleModelsModel,
-                              'vehicleColorModel': vehicleColorModel,
-                              'offenceActModel': offenceActModel,
-                              'offenceSectionModel': offenceSectionModel,
-                              'offenceAreaModel': offenceAreaModel,
-                              'offenceLocationModel': offenceLocationModel,
-                            },
-                          ),
-                        );
-                      } else {
-                        CustomDialog.show(
-                          context,
-                          dialogType: DialogType.danger,
-                          icon: Icons.warning,
-                          isDissmissable: false,
-                          title: AppLocalizations.of(context)!.warning,
-                          description: 'Error Upload Image After Compound',
-                          btnOkText: AppLocalizations.of(context)!.ok,
-                          btnOkOnPress: () => Navigator.pushNamedAndRemoveUntil(
-                            context,
-                            RouteManager.homeScreen,
-                            (route) => false,
-                            arguments: {
-                              'userModel': userModel,
-                              'unitModel': unitModel,
-                              'handHeldId': handHeldId,
-                              'vehicleTypeModel': vehicleTypeModel,
-                              'vehicleMakesModel': vehicleMakesModel,
-                              'vehicleModelsModel': vehicleModelsModel,
-                              'vehicleColorModel': vehicleColorModel,
-                              'offenceActModel': offenceActModel,
-                              'offenceSectionModel': offenceSectionModel,
-                              'offenceAreaModel': offenceAreaModel,
-                              'offenceLocationModel': offenceLocationModel,
-                            },
-                          ),
-                        );
-                      }
                     } else {
                       CustomDialog.show(
                         context,
@@ -775,30 +584,6 @@ class _HomeScreenState extends State<HomeScreen> {
           debugPrint('⚠️ Skipping $path — exceeds upload size limit');
           continue;
         }
-
-        final fileName = path.split('/').last;
-
-        // Upload to First Server (Base64)
-        final response = await UploadResources.uploadImage(
-          prefix: '/compound/upload-image',
-          body: {
-            'ImageName': fileName,
-            'ImageData': base64String,
-          },
-        );
-
-        if (response['StatusCode'] == "Success") {
-          debugPrint('✅ Uploaded $fileName successfully');
-          hasSuccess = true;
-
-          // Save temp compressed file for PahangGo upload
-          final tempPath = '${file.parent.path}/compressed_$fileName';
-          final tempFile = await File(tempPath).writeAsBytes(compressedBytes);
-          compressedFilesForPahangGo.add(tempFile);
-        } else {
-          debugPrint('❌ Failed to upload $fileName');
-          debugPrint('🛑 Server response: ${response['StatusDescription']}');
-        }
       } catch (e) {
         debugPrint('❌ Exception while processing $path: $e');
       }
@@ -806,27 +591,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     // ✅ Upload all successfully compressed files to PahangGo
     if (compressedFilesForPahangGo.isNotEmpty) {
-      try {
-        final handheldCode = await SharedPreferencesHelper.getHandheldId();
-        final year = getSyncedTime().year.toString().substring(2);
-        int serial = await SharedPreferencesHelper.getNoticeSerialNumber();
-        final previousSerial = serial - 1;
-        final paddedSerial = previousSerial.toString().padLeft(5, '0');
-        final compoundNumber = '$handheldCode$year$paddedSerial';
-
-        final pahangGoResponse = await UploadResources.uploadImagePahangGo(
-          prefix: 'compound/pictures',
-          compoundNumber: compoundNumber,
-          pictures: compressedFilesForPahangGo,
-        );
-
-        if (pahangGoResponse['status'] == true) {
-          debugPrint('✅ All files uploaded to PahangGo');
-        } else {
-          debugPrint(
-              '❌ Failed PahangGo upload: ${pahangGoResponse['message']}');
-        }
-      } catch (e) {
+      try {} catch (e) {
         debugPrint('❌ Exception during PahangGo upload: $e');
       }
     } else {
