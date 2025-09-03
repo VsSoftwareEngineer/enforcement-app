@@ -15,7 +15,7 @@ plugins {
 }
 
 android {
-    namespace = "com.vista.eo_apk_mbk_v2"
+    // namespace = "com.vista.eo_apk_mbk_v2"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
